@@ -1,7 +1,49 @@
-<?php 
+<?php
+require_once 'config/database.php';
 
+$error = '';
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
+
+    $name = trim($_POST['name'] ?? '');
+    $email = trim($_POST['email'] ?? '');
+    $phone = trim($_POST['phone'] ?? '');
+    $password = $_POST['password'] ?? '';
+
+    if ($name === '' || $email === '' || $phone === '' || $password === '') {
+        $error = 'Tous les champs sont obligatoires.';
+    } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        $error = 'Email invalide.';
+    } elseif (strlen($password) < 8) {
+        $error = 'Le mot de passe doit contenir au moins 8 caractères.';
+    } else {
+        $check = $pdo->prepare("SELECT id FROM users WHERE email = ?");
+        $check->execute([$email]);
+
+        if ($check->fetch()) {
+            $error = 'Cet email existe déjà.';
+        } else {
+            $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
+
+            $sql = "INSERT INTO users (name, email, phone, password)
+                    VALUES (?, ?, ?, ?)";
+
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([
+                $name,
+                $email,
+                $phone,
+                $hashedPassword
+            ]);
+
+            header('Location: login.php');
+            exit;
+        }
+    }
+}
 ?>
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -10,102 +52,42 @@
     <title>Inscription - CovoitGo</title>
     <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="auth-page">
+<body>
 
-<main class="auth-layout">
+<div class="auth-container">
+    <div class="auth-card">
+        <h1>Créer un compte</h1>
+        <p>Rejoignez CovoitGo</p>
 
-    <section class="auth-side">
+        <?php if ($error): ?>
+            <div class="error"><?= e($error) ?></div>
+        <?php endif; ?>
 
-        <a href="index.php" class="logo logo-light">
-            covoit<span>go</span><small>.</small>
-        </a>
+        <form method="POST">
+            <input type="hidden" name="csrf_token"
+                   value="<?= e(csrf_token()) ?>">
 
-        <div class="auth-side-content">
+            <label>Nom complet</label>
+            <input type="text" name="name" required>
 
-            <span class="section-label light-label">REJOIGNEZ NOTRE COMMUNAUTÉ</span>
+            <label>Email</label>
+            <input type="email" name="email" required>
 
-            <h1>
-                De nouvelles routes.
-                <span>De nouvelles histoires.</span>
-            </h1>
+            <label>Téléphone</label>
+            <input type="text" name="phone" required>
 
-            <p>
-                Créez votre compte et découvrez une autre façon
-                de voyager, plus simple, plus économique et plus humaine.
-            </p>
+            <label>Mot de passe</label>
+            <input type="password" name="password"
+                   minlength="8" required>
 
-            <div class="auth-benefits">
-                <div><span>✓</span> Trouvez facilement vos trajets</div>
-                <div><span>✓</span> Réservez vos places en quelques clics</div>
-                <div><span>✓</span> Partagez vos expériences</div>
-            </div>
+            <button type="submit">Créer mon compte</button>
+        </form>
 
-        </div>
-
-        <p class="auth-copyright">© 2026 CovoitGo. Tous droits réservés.</p>
-
-    </section>
-
-    <section class="auth-main">
-
-        <div class="auth-box register-box">
-
-            <a href="index.php" class="back-home">← Retour à l'accueil</a>
-
-            <div class="auth-title">
-                <span class="section-label">INSCRIPTION GRATUITE</span>
-                <h2>Créer votre compte</h2>
-                <p>Rejoignez la communauté CovoitGo dès aujourd'hui.</p>
-            </div>
-
-            <form action="" method="POST">
-
-                <div class="form-field">
-                    <label for="name">Nom complet</label>
-                    <input type="text" id="name" name="name"
-                           placeholder="Votre nom complet"
-                           autocomplete="name" required>
-                </div>
-
-                <div class="form-field">
-                    <label for="email">Adresse email</label>
-                    <input type="email" id="email" name="email"
-                           placeholder="exemple@email.com"
-                           autocomplete="email" required>
-                </div>
-
-                <div class="form-field">
-                    <label for="phone">Numéro de téléphone</label>
-                    <input type="tel" id="phone" name="phone"
-                           placeholder="06XXXXXXXX"
-                           autocomplete="tel" required>
-                </div>
-
-                <div class="form-field">
-                    <label for="password">Mot de passe</label>
-                    <input type="password" id="password" name="password"
-                           placeholder="Créer un mot de passe"
-                           autocomplete="new-password"
-                           minlength="8" required>
-                    <small class="input-help">Minimum 8 caractères.</small>
-                </div>
-
-                <button type="submit" class="btn btn-primary btn-full">
-                    Créer mon compte <span>→</span>
-                </button>
-
-            </form>
-
-            <p class="auth-bottom-text">
-                Vous avez déjà un compte ?
-                <a href="login.php">Se connecter</a>
-            </p>
-
-        </div>
-
-    </section>
-
-</main>
+        <p>Déjà inscrit ?
+            <a href="login.php">Se connecter</a>
+        </p>
+    </div>
+</div>
 
 </body>
 </html>

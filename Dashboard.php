@@ -1,4 +1,60 @@
-<?php ?>
+<?php
+require_once 'config/database.php';
+require_login();
+
+$userId = (int) $_SESSION['user_id'];
+$message = $_SESSION['flash_message'] ?? '';
+unset($_SESSION['flash_message']);
+
+// رحلات المستخدم
+$stmt = $pdo->prepare(
+    "SELECT * FROM trips WHERE driver_id = ? ORDER BY departure_datetime DESC"
+);
+$stmt->execute([$userId]);
+$myTrips = $stmt->fetchAll();
+
+// حجوزات المستخدم كمسافر
+$stmt = $pdo->prepare(
+    "SELECT r.*, t.departure_city, t.arrival_city,
+            t.departure_datetime, t.price
+     FROM reservations r
+     INNER JOIN trips t ON t.id = r.trip_id
+     WHERE r.user_id = ?
+     ORDER BY r.id DESC"
+);
+$stmt->execute([$userId]);
+$myReservations = $stmt->fetchAll();
+
+// الحجوزات المستلمة من طرف السائق
+$stmt = $pdo->prepare(
+    "SELECT r.*, t.departure_city, t.arrival_city,
+            t.departure_datetime, u.name AS passenger_name,
+            u.email AS passenger_email, u.phone AS passenger_phone
+     FROM reservations r
+     INNER JOIN trips t ON t.id = r.trip_id
+     INNER JOIN users u ON u.id = r.user_id
+     WHERE t.driver_id = ?
+     ORDER BY r.id DESC"
+);
+$stmt->execute([$userId]);
+$receivedReservations = $stmt->fetchAll();
+
+// الرحلة المختارة للحجز
+$bookTrip = null;
+
+if (isset($_GET['book'])) {
+    $bookId = filter_input(INPUT_GET, 'book', FILTER_VALIDATE_INT);
+
+    if ($bookId) {
+        $stmt = $pdo->prepare(
+            "SELECT * FROM trips WHERE id = ? AND driver_id != ?"
+        );
+        $stmt->execute([$bookId, $userId]);
+        $bookTrip = $stmt->fetch();
+    }
+}
+?>
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -7,302 +63,268 @@
     <title>Dashboard - CovoitGo</title>
     <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="dashboard-page">
+<body>
 
-<div class="dashboard-layout">
+<header class="navbar">
+    <a href="index.php" class="logo">CovoitGo</a>
 
-    <!-- SIDEBAR -->
+    <nav class="nav-links">
+        <a href="index.php">Accueil</a>
+        <a href="Dashboard.php">Dashboard</a>
+        <a href="logout.php">Déconnexion</a>
+    </nav>
+</header>
 
-    <aside class="dashboard-sidebar">
+<main class="dashboard-container">
 
-        <a href="index.php" class="logo logo-light">
-            covoit<span>go</span><small>.</small>
-        </a>
-
-        <div class="sidebar-section">
-            <p class="sidebar-heading">MENU PRINCIPAL</p>
-
-            <nav class="sidebar-nav">
-
-                <a href="Dashboard.php" class="sidebar-item active">
-                    <span class="sidebar-icon">▦</span>
-                    Vue d'ensemble
-                </a>
-
-                <a href="recherche.php" class="sidebar-item">
-                    <span class="sidebar-icon">⌕</span>
-                    Rechercher
-                </a>
-
-                <a href="#" class="sidebar-item">
-                    <span class="sidebar-icon">↗</span>
-                    Mes trajets
-                </a>
-
-                <a href="#" class="sidebar-item">
-                    <span class="sidebar-icon">▤</span>
-                    Réservations
-                </a>
-
-                <a href="#" class="sidebar-item">
-                    <span class="sidebar-icon">☆</span>
-                    Mes avis
-                </a>
-
-            </nav>
+    <div class="dashboard-heading">
+        <div>
+            <span class="eyebrow">Espace personnel</span>
+            <h1>Bonjour, <?= e($_SESSION['user_name'] ?? 'Utilisateur') ?> 👋</h1>
+            <p>Gérez vos trajets et vos réservations.</p>
         </div>
+    </div>
 
-        <div class="sidebar-bottom">
+    <?php if ($message): ?>
+        <div class="alert"><?= e($message) ?></div>
+    <?php endif; ?>
 
-            <div class="sidebar-help">
-                <span class="help-icon">?</span>
-                <strong>Besoin d'aide ?</strong>
-                <p>Nous sommes là pour vous accompagner.</p>
-                <a href="mailto:support@covoitgo.com">Contacter le support ↗</a>
-            </div>
+    <?php if ($bookTrip): ?>
+        <section class="panel" id="booking">
+            <h2>Réserver ce trajet</h2>
 
-            <a href="logout.php" class="sidebar-item logout-item">
-                <span class="sidebar-icon">↪</span>
-                Déconnexion
-            </a>
+            <p>
+                <?= e($bookTrip['departure_city']) ?>
+                →
+                <?= e($bookTrip['arrival_city']) ?>
+            </p>
 
-        </div>
+            <p>
+                Date :
+                <?= e(date('d/m/Y H:i', strtotime($bookTrip['departure_datetime']))) ?>
+            </p>
 
-    </aside>
+            <p>Prix par place : <?= e($bookTrip['price']) ?> DH</p>
 
-    <!-- MAIN CONTENT -->
+            <form action="trip.php" method="POST" class="form-grid">
+                <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                <input type="hidden" name="action" value="reserve">
+                <input type="hidden" name="trip_id" value="<?= (int) $bookTrip['id'] ?>">
 
-    <main class="dashboard-content">
-
-        <header class="dashboard-topbar">
-
-            <div class="mobile-logo">
-                <a href="index.php" class="logo">
-                    covoit<span>go</span><small>.</small>
-                </a>
-            </div>
-
-            <div class="breadcrumb">
-                Mon espace <span>/</span> Vue d'ensemble
-            </div>
-
-            <div class="dashboard-user">
-
-                <div class="user-avatar">U</div>
-
-                <div class="user-details">
-                    <strong>Utilisateur</strong>
-                    <small>Membre CovoitGo</small>
+                <div class="form-group">
+                    <label for="seats">Nombre de places</label>
+                    <input type="number" id="seats" name="seats" min="1" value="1" required>
                 </div>
 
-                <span class="user-arrow">⌄</span>
+                <button type="submit" class="btn">Confirmer la demande</button>
+                <a href="index.php" class="btn btn-outline">Annuler</a>
+            </form>
+        </section>
+    <?php elseif (isset($_GET['book'])): ?>
+        <div class="alert">Ce trajet est introuvable ou vous ne pouvez pas le réserver.</div>
+    <?php endif; ?>
 
+    <section class="panel">
+        <h2>Publier un nouveau trajet</h2>
+
+        <form action="trip.php" method="POST" class="form-grid">
+            <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+            <input type="hidden" name="action" value="create">
+
+            <div class="form-group">
+                <label>Ville de départ</label>
+                <input type="text" name="departure_city" required>
             </div>
 
-        </header>
+            <div class="form-group">
+                <label>Ville d'arrivée</label>
+                <input type="text" name="arrival_city" required>
+            </div>
 
-        <div class="dashboard-inner">
+            <div class="form-group">
+                <label>Date et heure</label>
+                <input type="datetime-local" name="departure_datetime" required>
+            </div>
 
-            <!-- WELCOME -->
+            <div class="form-group">
+                <label>Prix par place (DH)</label>
+                <input type="number" name="price" min="1" step="0.01" required>
+            </div>
 
-            <section class="welcome-section">
+            <div class="form-group">
+                <label>Nombre total de places</label>
+                <input type="number" name="seats_total" min="1" required>
+            </div>
 
-                <div>
-                    <span class="section-label">VOTRE ESPACE PERSONNEL</span>
-                    <h1>Bonjour, bienvenue !</h1>
-                    <p>Voici un aperçu de votre activité sur CovoitGo.</p>
-                </div>
+            <button type="submit" class="btn">Publier le trajet</button>
+        </form>
+    </section>
 
-                <a href="#" class="btn btn-primary">
-                    + Publier un trajet
-                </a>
+    <section class="panel">
+        <h2>Mes trajets</h2>
 
-            </section>
+        <?php if ($myTrips): ?>
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Départ</th>
+                            <th>Arrivée</th>
+                            <th>Date</th>
+                            <th>Prix</th>
+                            <th>Places</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($myTrips as $trip): ?>
+                        <tr>
+                            <td><?= e($trip['departure_city']) ?></td>
+                            <td><?= e($trip['arrival_city']) ?></td>
+                            <td><?= e(date('d/m/Y H:i', strtotime($trip['departure_datetime']))) ?></td>
+                            <td><?= e($trip['price']) ?> DH</td>
+                            <td><?= (int) $trip['seats_total'] ?></td>
+                            <td>
+                                <form action="trip.php" method="POST"
+                                      onsubmit="return confirm('Supprimer ce trajet ?');">
+                                    <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                    <input type="hidden" name="action" value="delete">
+                                    <input type="hidden" name="trip_id" value="<?= (int) $trip['id'] ?>">
+                                    <button class="btn btn-danger btn-small" type="submit">
+                                        Supprimer
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
+            <p class="empty-text">Vous n'avez publié aucun trajet.</p>
+        <?php endif; ?>
+    </section>
 
-            <!-- STATISTICS -->
+    <section class="panel">
+        <h2>Mes réservations</h2>
 
-            <section class="dashboard-stats">
+        <?php if ($myReservations): ?>
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Départ</th>
+                            <th>Arrivée</th>
+                            <th>Date</th>
+                            <th>Places</th>
+                            <th>Statut</th>
+                            <th>Évaluation</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($myReservations as $reservation): ?>
+                        <tr>
+                            <td><?= e($reservation['departure_city']) ?></td>
+                            <td><?= e($reservation['arrival_city']) ?></td>
+                            <td><?= e(date('d/m/Y H:i', strtotime($reservation['departure_datetime']))) ?></td>
+                            <td><?= (int) $reservation['seats'] ?></td>
+                            <td>
+                                <span class="status status-<?= e($reservation['status']) ?>">
+                                    <?= e($reservation['status']) ?>
+                                </span>
+                            </td>
+                            <td>
+                                <?php if (
+                                    $reservation['status'] === 'confirmed' &&
+                                    strtotime($reservation['departure_datetime']) < time()
+                                ): ?>
+                                    <a href="reviews.php?trip_id=<?= (int) $reservation['trip_id'] ?>">
+                                        Évaluer
+                                    </a>
+                                <?php else: ?>
+                                    <span class="muted">Non disponible</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
+            <p class="empty-text">Vous n'avez effectué aucune réservation.</p>
+        <?php endif; ?>
+    </section>
 
-                <article class="dashboard-stat">
-                    <div class="stat-header">
-                        <span>Trajets publiés</span>
-                        <div class="stat-icon">↗</div>
-                    </div>
+    <section class="panel">
+        <h2>Réservations reçues</h2>
 
-                    <h2>08</h2>
-                    <p>Nombre total de vos trajets</p>
-                </article>
+        <?php if ($receivedReservations): ?>
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Passager</th>
+                            <th>Trajet</th>
+                            <th>Date</th>
+                            <th>Places</th>
+                            <th>Statut</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($receivedReservations as $reservation): ?>
+                        <tr>
+                            <td>
+                                <?= e($reservation['passenger_name']) ?><br>
+                                <span class="muted"><?= e($reservation['passenger_email']) ?></span>
+                            </td>
+                            <td>
+                                <?= e($reservation['departure_city']) ?>
+                                → <?= e($reservation['arrival_city']) ?>
+                            </td>
+                            <td><?= e(date('d/m/Y H:i', strtotime($reservation['departure_datetime']))) ?></td>
+                            <td><?= (int) $reservation['seats'] ?></td>
+                            <td>
+                                <span class="status status-<?= e($reservation['status']) ?>">
+                                    <?= e($reservation['status']) ?>
+                                </span>
+                            </td>
+                            <td>
+                                <?php if ($reservation['status'] === 'pending'): ?>
+                                    <form action="trip.php" method="POST" class="inline-form">
+                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                        <input type="hidden" name="action" value="reservation_status">
+                                        <input type="hidden" name="reservation_id" value="<?= (int) $reservation['id'] ?>">
+                                        <input type="hidden" name="status" value="confirmed">
+                                        <button class="btn btn-small" type="submit">Accepter</button>
+                                    </form>
 
-                <article class="dashboard-stat">
-                    <div class="stat-header">
-                        <span>Réservations reçues</span>
-                        <div class="stat-icon">▤</div>
-                    </div>
+                                    <form action="trip.php" method="POST" class="inline-form">
+                                        <input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>">
+                                        <input type="hidden" name="action" value="reservation_status">
+                                        <input type="hidden" name="reservation_id" value="<?= (int) $reservation['id'] ?>">
+                                        <input type="hidden" name="status" value="cancelled">
+                                        <button class="btn btn-danger btn-small" type="submit">Refuser</button>
+                                    </form>
+                                <?php else: ?>
+                                    <span class="muted">Aucune action</span>
+                                <?php endif; ?>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
+            <p class="empty-text">Vous n'avez reçu aucune réservation.</p>
+        <?php endif; ?>
+    </section>
 
-                    <h2>12</h2>
-                    <p>Demandes sur vos trajets</p>
-                </article>
+</main>
 
-                <article class="dashboard-stat">
-                    <div class="stat-header">
-                        <span>Mes réservations</span>
-                        <div class="stat-icon">⌑</div>
-                    </div>
-
-                    <h2>05</h2>
-                    <p>Vos places réservées</p>
-                </article>
-
-            </section>
-
-            <!-- RECENT TRIPS -->
-
-            <section class="dashboard-panel">
-
-                <div class="panel-header">
-                    <div>
-                        <span class="section-label">VOTRE ACTIVITÉ</span>
-                        <h2>Mes derniers trajets</h2>
-                        <p>Consultez les informations de vos trajets publiés.</p>
-                    </div>
-
-                    <a href="#" class="text-link">Voir tout →</a>
-                </div>
-
-                <div class="dashboard-table-wrap">
-
-                    <table class="dashboard-table">
-
-                        <thead>
-                            <tr>
-                                <th>TRAJET</th>
-                                <th>DATE</th>
-                                <th>PRIX</th>
-                                <th>PLACES</th>
-                                <th>STATUT</th>
-                            </tr>
-                        </thead>
-
-                        <tbody>
-
-                            <tr>
-                                <td>
-                                    <div class="trip-name">
-                                        <strong>Agadir</strong>
-                                        <span>→</span>
-                                        <strong>Marrakech</strong>
-                                    </div>
-                                </td>
-                                <td>28 Déc. 2026</td>
-                                <td>100 DH</td>
-                                <td>2 places</td>
-                                <td><span class="table-status status-available">Disponible</span></td>
-                            </tr>
-
-                            <tr>
-                                <td>
-                                    <div class="trip-name">
-                                        <strong>Agadir</strong>
-                                        <span>→</span>
-                                        <strong>Casablanca</strong>
-                                    </div>
-                                </td>
-                                <td>30 Déc. 2026</td>
-                                <td>150 DH</td>
-                                <td>3 places</td>
-                                <td><span class="table-status status-pending">En attente</span></td>
-                            </tr>
-
-                            <tr>
-                                <td>
-                                    <div class="trip-name">
-                                        <strong>Marrakech</strong>
-                                        <span>→</span>
-                                        <strong>Rabat</strong>
-                                    </div>
-                                </td>
-                                <td>02 Jan. 2027</td>
-                                <td>180 DH</td>
-                                <td>1 place</td>
-                                <td><span class="table-status status-available">Disponible</span></td>
-                            </tr>
-
-                        </tbody>
-
-                    </table>
-
-                </div>
-
-            </section>
-
-            <!-- BOTTOM PANELS -->
-
-            <section class="dashboard-bottom">
-
-                <article class="dashboard-panel activity-panel">
-                    <div class="panel-header">
-                        <div>
-                            <span class="section-label">RÉCENT</span>
-                            <h2>Activité récente</h2>
-                        </div>
-                    </div>
-
-                    <div class="activity-item">
-                        <div class="activity-icon">+</div>
-                        <div>
-                            <strong>Nouveau trajet publié</strong>
-                            <p>Agadir vers Marrakech</p>
-                            <small>Il y a 2 heures</small>
-                        </div>
-                    </div>
-
-                    <div class="activity-item">
-                        <div class="activity-icon">▤</div>
-                        <div>
-                            <strong>Nouvelle réservation</strong>
-                            <p>Une place demandée sur votre trajet</p>
-                            <small>Hier</small>
-                        </div>
-                    </div>
-
-                </article>
-
-                <article class="dashboard-panel quick-panel">
-                    <span class="section-label">ACCÈS RAPIDE</span>
-                    <h2>Que souhaitez-vous faire ?</h2>
-
-                    <a href="recherche.php" class="quick-link">
-                        <span>⌕</span>
-                        <div>
-                            <strong>Rechercher un trajet</strong>
-                            <small>Trouvez votre prochaine destination</small>
-                        </div>
-                        <b>→</b>
-                    </a>
-
-                    <a href="#" class="quick-link">
-                        <span>↗</span>
-                        <div>
-                            <strong>Publier un trajet</strong>
-                            <small>Partagez votre prochain voyage</small>
-                        </div>
-                        <b>→</b>
-                    </a>
-
-                </article>
-
-            </section>
-
-            <footer class="dashboard-footer">
-                <p>© 2026 CovoitGo. Tous droits réservés.</p>
-                <span>Voyagez ensemble, voyagez mieux.</span>
-            </footer>
-
-        </div>
-
-    </main>
-
-</div>
+<footer class="footer">
+    <p>© <?= date('Y') ?> CovoitGo.</p>
+</footer>
 
 </body>
 </html>

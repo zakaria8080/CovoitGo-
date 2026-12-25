@@ -1,4 +1,35 @@
-<?php ?>
+<?php
+require_once 'config/database.php';
+
+$error = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
+
+    $email = trim($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
+
+    $stmt = $pdo->prepare("SELECT * FROM users WHERE email = ?");
+    $stmt->execute([$email]);
+
+    $user = $stmt->fetch();
+
+    if ($user && password_verify($password, $user['password'])) {
+
+        session_regenerate_id(true);
+
+        $_SESSION['user_id'] = $user['id'];
+        $_SESSION['user_name'] = $user['name'];
+
+        header('Location: Dashboard.php');
+        exit;
+
+    } else {
+        $error = 'Email ou mot de passe incorrect.';
+    }
+}
+?>
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -7,97 +38,35 @@
     <title>Connexion - CovoitGo</title>
     <link rel="stylesheet" href="css/style.css">
 </head>
-<body class="auth-page">
+<body>
 
-<main class="auth-layout">
+<div class="auth-container">
+    <div class="auth-card">
+        <h1>Bienvenue !</h1>
+        <p>Connectez-vous à votre compte</p>
 
-    <section class="auth-side">
+        <?php if ($error): ?>
+            <div class="error"><?= e($error) ?></div>
+        <?php endif; ?>
 
-        <a href="index.php" class="logo logo-light">
-            covoit<span>go</span><small>.</small>
-        </a>
+        <form method="POST">
+            <input type="hidden" name="csrf_token"
+                   value="<?= e(csrf_token()) ?>">
 
-        <div class="auth-side-content">
+            <label>Email</label>
+            <input type="email" name="email" required>
 
-            <span class="section-label light-label">BIENVENUE CHEZ COVOITGO</span>
+            <label>Mot de passe</label>
+            <input type="password" name="password" required>
 
-            <h1>
-                Chaque voyage
-                commence par
-                <span>une rencontre.</span>
-            </h1>
+            <button type="submit">Se connecter</button>
+        </form>
 
-            <p>
-                Retrouvez vos trajets, gérez vos réservations
-                et continuez votre aventure avec notre communauté.
-            </p>
-
-            <div class="auth-quote">
-                <span>“</span>
-                <p>La meilleure partie du voyage, c'est aussi les personnes qu'on rencontre.</p>
-            </div>
-
-        </div>
-
-        <p class="auth-copyright">© 2026 CovoitGo. Tous droits réservés.</p>
-
-    </section>
-
-    <section class="auth-main">
-
-        <div class="auth-box">
-
-            <a href="index.php" class="back-home">← Retour à l'accueil</a>
-
-            <div class="auth-title">
-                <span class="section-label">ESPACE MEMBRE</span>
-                <h2>Heureux de vous revoir !</h2>
-                <p>Connectez-vous pour continuer votre expérience.</p>
-            </div>
-
-            <form action="" method="POST">
-
-                <div class="form-field">
-                    <label for="email">Adresse email</label>
-                    <input type="email" id="email" name="email"
-                           placeholder="exemple@email.com" autocomplete="email" required>
-                </div>
-
-                <div class="form-field">
-                    <div class="label-row">
-                        <label for="password">Mot de passe</label>
-                    </div>
-
-                    <input type="password" id="password" name="password"
-                           placeholder="Entrez votre mot de passe"
-                           autocomplete="current-password" required>
-                </div>
-
-                <button type="submit" class="btn btn-primary btn-full">
-                    Se connecter <span>→</span>
-                </button>
-
-            </form>
-
-            <div class="auth-divider">
-                <span>OU</span>
-            </div>
-
-            <p class="auth-bottom-text">
-                Vous n'avez pas encore de compte ?
-                <a href="register.php">Créer un compte</a>
-            </p>
-
-            <div class="auth-note">
-                <span>✓</span>
-                Vos informations restent protégées.
-            </div>
-
-        </div>
-
-    </section>
-
-</main>
+        <p>Pas encore de compte ?
+            <a href="register.php">Créer un compte</a>
+        </p>
+    </div>
+</div>
 
 </body>
 </html>
